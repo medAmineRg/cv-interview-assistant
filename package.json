@@ -1,0 +1,25 @@
+{
+  "name": "cv-interview-assistant",
+  "version": "1.0.0",
+  "description": "Local CV-based interview assistant with RAG, Whisper STT, and Ollama LLM",
+  "main": "src/index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/index.js",
+    "web": "node src/server.js",
+    "ingest": "node src/ingest.js"
+  },
+  "keywords": [],
+  "license": "MIT",
+  "dependencies": {
+    "@chroma-core/default-embed": "^0.1.9",
+    "chalk": "^5.6.2",
+    "chromadb": "^3.4.3",
+    "express": "^5.2.1",
+    "node-record-lpcm16": "^1.0.1",
+    "ollama": "^0.6.3",
+    "ora": "^9.3.0",
+    "pdf-parse": "^2.4.5",
+    "ws": "^8.20.0"
+  }
+}
