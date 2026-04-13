@@ -1,5 +1,6 @@
 export const OLLAMA_BASE_URL = "http://localhost:11434";
 export const WHISPER_URL = "http://localhost:5000";
+export const PIPER_URL = "http://localhost:5001";
 
 export const EMBEDDING_MODEL = "nomic-embed-text";
 export const LLM_MODEL = "qwen3.5:397b-cloud";

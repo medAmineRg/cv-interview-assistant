@@ -16,7 +16,9 @@ def transcribe():
         return jsonify({"error": "Aucun fichier audio fourni"}), 400
 
     audio_file = request.files["audio"]
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".wav")
+    # Support both .wav and .webm (browser MediaRecorder sends webm)
+    ext = ".webm" if audio_file.filename.endswith(".webm") else ".wav"
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=ext)
     try:
         audio_file.save(tmp.name)
         tmp.close()

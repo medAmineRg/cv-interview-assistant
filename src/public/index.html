@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CV Interview Assistant</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    header {
+      padding: 2rem;
+      text-align: center;
+    }
+
+    header h1 {
+      font-size: 1.5rem;
+      color: #f8fafc;
+    }
+
+    header p {
+      color: #94a3b8;
+      margin-top: 0.5rem;
+      font-size: 0.9rem;
+    }
+
+    #chat {
+      flex: 1;
+      width: 100%;
+      max-width: 720px;
+      padding: 0 1rem 8rem;
+      overflow-y: auto;
+    }
+
+    .message {
+      margin-bottom: 1.5rem;
+      padding: 1rem 1.25rem;
+      border-radius: 12px;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+    }
+
+    .message.question {
+      background: #1e293b;
+      border-left: 3px solid #3b82f6;
+    }
+
+    .message.question .label {
+      color: #3b82f6;
+      font-weight: 600;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      margin-bottom: 0.5rem;
+    }
+
+    .message.answer {
+      background: #1a2332;
+      border-left: 3px solid #10b981;
+    }
+
+    .message.answer .label {
+      color: #10b981;
+      font-weight: 600;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      margin-bottom: 0.5rem;
+    }
+
+    .message.error {
+      background: #1e1215;
+      border-left: 3px solid #ef4444;
+      color: #fca5a5;
+    }
+
+    .status {
+      text-align: center;
+      color: #64748b;
+      font-size: 0.85rem;
+      padding: 0.5rem;
+    }
+
+    #controls {
+      position: fixed;
+      bottom: 0;
+      width: 100%;
+      background: linear-gradient(transparent, #0f172a 30%);
+      padding: 2rem 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    #record-btn {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      border: 3px solid #334155;
+      background: #1e293b;
+      color: #e2e8f0;
+      font-size: 1.8rem;
+      cursor: pointer;
+      transition: all 0.2s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #record-btn:hover {
+      border-color: #3b82f6;
+      background: #1e3a5f;
+    }
+
+    #record-btn.recording {
+      border-color: #ef4444;
+      background: #451a1a;
+      animation: pulse 1.5s infinite;
+    }
+
+    #record-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4); }
+      50% { box-shadow: 0 0 0 12px rgba(239, 68, 68, 0); }
+    }
+
+    #record-label {
+      font-size: 0.8rem;
+      color: #64748b;
+    }
+
+    #connection-status {
+      position: fixed;
+      top: 1rem;
+      right: 1rem;
+      font-size: 0.75rem;
+      padding: 0.25rem 0.75rem;
+      border-radius: 999px;
+      background: #1e293b;
+    }
+
+    #connection-status.connected { color: #10b981; }
+    #connection-status.disconnected { color: #ef4444; }
+  </style>
+</head>
+<body>
+  <div id="connection-status" class="disconnected">Deconnecte</div>
+
+  <header>
+    <h1>CV Interview Assistant</h1>
+    <p>Cliquez sur le micro, posez votre question, puis cliquez a nouveau pour envoyer.</p>
+  </header>
+
+  <div id="chat"></div>
+
+  <div id="controls">
+    <button id="record-btn" disabled>🎤</button>
+    <div id="record-label">Connexion...</div>
+  </div>
+
+  <script>
+    const chat = document.getElementById('chat');
+    const recordBtn = document.getElementById('record-btn');
+    const recordLabel = document.getElementById('record-label');
+    const connStatus = document.getElementById('connection-status');
+
+    let ws = null;
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let recording = false;
+    let processing = false;
+    let ttsTimeout = null;
+
+    // --- WebSocket ---
+    function connect() {
+      const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${protocol}//${location.host}`);
+
+      ws.onopen = () => {
+        connStatus.textContent = 'Connecte';
+        connStatus.className = 'connected';
+        recordBtn.disabled = false;
+        recordLabel.textContent = 'Cliquez pour enregistrer';
+      };
+
+      ws.onclose = () => {
+        connStatus.textContent = 'Deconnecte';
+        connStatus.className = 'disconnected';
+        recordBtn.disabled = true;
+        recordLabel.textContent = 'Reconnexion...';
+        setTimeout(connect, 2000);
+      };
+
+      ws.binaryType = 'arraybuffer';
+
+      ws.onmessage = (event) => {
+        // Binary message = TTS audio (WAV)
+        if (event.data instanceof ArrayBuffer) {
+          playAudio(event.data);
+          return;
+        }
+
+        const msg = JSON.parse(event.data);
+
+        switch (msg.type) {
+          case 'status':
+            addStatus(msg.text);
+            break;
+
+          case 'question':
+            addMessage('question', 'Question', msg.text);
+            break;
+
+          case 'answer_start':
+            addMessage('answer', 'Reponse', '');
+            break;
+
+          case 'token':
+            appendToken(msg.text);
+            break;
+
+          case 'answer_end':
+            // Wait for TTS audio — set a timeout fallback in case TTS fails silently
+            ttsTimeout = setTimeout(() => {
+              processing = false;
+              recordBtn.disabled = false;
+              recordLabel.textContent = 'Cliquez pour enregistrer';
+            }, 30000);
+            break;
+
+          case 'tts_failed':
+            clearTimeout(ttsTimeout);
+            processing = false;
+            recordBtn.disabled = false;
+            recordLabel.textContent = 'Cliquez pour enregistrer';
+            break;
+
+          case 'error':
+            addMessage('error', '', msg.text);
+            processing = false;
+            recordBtn.disabled = false;
+            recordLabel.textContent = 'Cliquez pour enregistrer';
+            break;
+        }
+      };
+    }
+
+    // --- UI helpers ---
+    function addStatus(text) {
+      const el = document.createElement('div');
+      el.className = 'status';
+      el.textContent = text;
+      chat.appendChild(el);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    function addMessage(cls, label, text) {
+      const el = document.createElement('div');
+      el.className = `message ${cls}`;
+      if (label) {
+        const lbl = document.createElement('div');
+        lbl.className = 'label';
+        lbl.textContent = label;
+        el.appendChild(lbl);
+      }
+      const body = document.createElement('div');
+      body.className = 'body';
+      body.textContent = text;
+      el.appendChild(body);
+      chat.appendChild(el);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    function appendToken(text) {
+      const messages = chat.querySelectorAll('.message.answer');
+      const last = messages[messages.length - 1];
+      if (last) {
+        const body = last.querySelector('.body');
+        body.textContent += text;
+        chat.scrollTop = chat.scrollHeight;
+      }
+    }
+
+    // --- Audio playback (TTS) ---
+    function playAudio(arrayBuffer) {
+      clearTimeout(ttsTimeout);
+      const blob = new Blob([arrayBuffer], { type: 'audio/wav' });
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      recordLabel.textContent = 'Lecture de la reponse...';
+
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        processing = false;
+        recordBtn.disabled = false;
+        recordLabel.textContent = 'Cliquez pour enregistrer';
+      };
+
+      audio.onerror = () => {
+        URL.revokeObjectURL(url);
+        processing = false;
+        recordBtn.disabled = false;
+        recordLabel.textContent = 'Cliquez pour enregistrer';
+      };
+
+      audio.play().catch(() => {
+        // Autoplay blocked — re-enable controls
+        processing = false;
+        recordBtn.disabled = false;
+        recordLabel.textContent = 'Cliquez pour enregistrer';
+      });
+    }
+
+    // --- Recording ---
+    async function startRecording() {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioChunks = [];
+
+      mediaRecorder = new MediaRecorder(stream, {
+        mimeType: MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+          ? 'audio/webm;codecs=opus'
+          : 'audio/webm'
+      });
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunks.push(e.data);
+      };
+
+      mediaRecorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType });
+
+        if (blob.size < 1000) {
+          addMessage('error', '', 'Enregistrement trop court.');
+          recordBtn.disabled = false;
+          recordLabel.textContent = 'Cliquez pour enregistrer';
+          return;
+        }
+
+        processing = true;
+        recordBtn.disabled = true;
+        recordLabel.textContent = 'Traitement en cours...';
+        ws.send(blob);
+      };
+
+      mediaRecorder.start();
+      recording = true;
+      recordBtn.classList.add('recording');
+      recordBtn.textContent = '⏹';
+      recordLabel.textContent = 'Parlez... cliquez pour arreter';
+    }
+
+    function stopRecording() {
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+      }
+      recording = false;
+      recordBtn.classList.remove('recording');
+      recordBtn.textContent = '🎤';
+    }
+
+    recordBtn.addEventListener('click', () => {
+      if (processing) return;
+      if (recording) {
+        stopRecording();
+      } else {
+        startRecording().catch((err) => {
+          addMessage('error', '', `Erreur micro: ${err.message}`);
+        });
+      }
+    });
+
+    // --- Init ---
+    connect();
+  </script>
+</body>
+</html>

@@ -18,7 +18,7 @@ Write-Host "`n=== Demarrage des services ===" -ForegroundColor Cyan
 Write-Host "Demarrage de ChromaDB..." -ForegroundColor Yellow
 $chromaJob = Start-Job -ScriptBlock {
     Set-Location $using:PSScriptRoot\..
-    chroma run --path ./chroma-data --port 8000
+    & "$env:APPDATA\Python\Python312\Scripts\chroma.exe" run --path ./chroma-data --port 8000
 }
 
 # Start Whisper Flask service
